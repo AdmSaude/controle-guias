@@ -619,7 +619,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.2.0 (28/11/2026)'
+  VERSAO: '2.3.0 (28/11/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -1203,6 +1203,17 @@ function ondeHTML(g) {
   return p.map(x => '<span>' + x + '</span>').join('');
 }
 function sitHTML(g, comEtapa) { const p = []; if (comEtapa) p.push(chip(g)); const pz = prazoTxt(g); if (pz) p.push(pz); return p.map(x => '<span>' + x + '</span>').join(''); }
+// Situação do pedido na Lista de Espera do SIGSS (g.pedido, da hora de lançar ou da leitura automática), enquanto a guia
+// espera data. No teste com a semana real (28/11/2026), guias de pedidos já agendados apareciam iguais às outras em
+// "Para agendar", e a agendadora podia marcar de novo.
+function pedidoTxt(g) {
+  const p = g.pedido; if (!p || g.ag || fim(g)) return '';
+  if (p.situacao === 'AGD') return 'No SIGSS o pedido já está agendado' + (p.data ? ' (' + brDeIso(p.data) + (p.hora ? ' às ' + p.hora : '') + ')' : '') + '.' +
+    (isUBS() ? '' : ' Não marque de novo: o app procura o agendamento sozinho em até 10 minutos, ou toque em "Procurar no SIGSS".');
+  if (p.situacao === 'EXC') return 'No SIGSS o pedido foi excluído da Lista de Espera.';
+  return '';
+}
+const pedidoHTML = g => { const t = pedidoTxt(g); return t ? '<div class="g-sug">' + ic('alert') + '<span>' + esc(t) + '</span></div>' : ''; };
 function card(g, acoes, comEtapa) {
   const probs = abertos(g);
   return '<article class="g' + (probs.length ? ' prob' : '') + '">' +
@@ -1210,6 +1221,7 @@ function card(g, acoes, comEtapa) {
     '<div class="g-quem"><div class="g-l1"><span class="g-nome">' + esc(g.paciente) + '</span>' + selosHTML(g, true, true) + '</div>' +
     '<div class="g-proc">' + esc(g.proc) + '</div>' +
     (probs.length ? '<div class="g-prob">' + ic('alert') + '<span>' + esc(probs[0].texto) + '</span></div>' : '') +
+    pedidoHTML(g) +
     (g.sugestao && !isUBS() && !fim(g) ? '<div class="g-sug">' + ic('search') + '<span><b>Parecido no SIGSS:</b> ' + esc(g.sugestao.proc) + ', ' + esc(fAg(g.sugestao.ag)) + '. É desta guia?</span></div>' : '') + '</div>' +
     '<div class="g-onde">' + ondeHTML(g) + '</div>' +
     '<div class="g-sit">' + sitHTML(g, comEtapa) + stepper(g) + '</div></div>' +
@@ -1860,12 +1872,13 @@ const exemplosProt = () => '<span class="ex-prot">No protótipo não há ligaç�
   Object.keys(FILA_SIGSS).map(k => '<button type="button" class="ex-b" data-act="ex-prot" data-v="' + k + '">' + k + '</button>').join('') + '</span>';
 // Protocolo de acompanhamento do SIGSS: "LIES-" + número (tamanho variável) + "-" 1 dígito + "-" 2 dígitos,
 // como LIES-132596-1-05 ou LIES-665-1-69 (conferido em 25/11/2026). Aceita sem o "LIES-" e em minúsculas.
-const normProt = v => { const m = /^(?:LIES-?)?(\d+)-(\d)-(\d{2})$/.exec(String(v || '').toUpperCase().replace(/\s+/g, '')); return m ? 'LIES-' + m[1] + '-' + m[2] + '-' + m[3] : null; };
+// SORE-… (28/11/2026): pedido que veio da regulação; o protocolo impresso traz esse código no lugar do LIES (15% das consultas da fila).
+const normProt = v => { const m = /^(?:(LIES|SORE)-?)?(\d+)-(\d)-(\d{2})$/.exec(String(v || '').toUpperCase().replace(/\s+/g, '')); return m ? (m[1] || 'LIES') + '-' + m[2] + '-' + m[3] + '-' + m[4] : null; };
 let protT = null, protUlt = null;
 function procurarProtocolo(v) {
   const box = $('#n-achou'); if (!box) return; const cod = normProt(v);
   box.className = 'achou';
-  if (!cod) { box.innerHTML = (String(v || '').trim() ? 'O protocolo de acompanhamento do SIGSS é assim: LIES-132596-1-05. ' : 'Digite o protocolo de acompanhamento (LIES-...) e o app completa o nome e o exame. ') + (DEMO ? exemplosProt() : ''); return; }
+  if (!cod) { box.innerHTML = (String(v || '').trim() ? 'O protocolo de acompanhamento do SIGSS é assim: LIES-132596-1-05 (ou SORE-1234-1-05, quando o pedido veio da regulação). ' : 'Digite o protocolo de acompanhamento (LIES-... ou SORE-...) e o app completa o nome e o exame. ') + (DEMO ? exemplosProt() : ''); return; }
   const ja = S.guias.find(g => !fim(g) && g.protocolo && normProt(g.protocolo) === cod);
   if (ja) { box.className = 'achou ja'; box.innerHTML = '<b>Essa guia já está no app:</b> ' + esc(ja.paciente) + ', ' + esc(rotulo(ja).toLowerCase()) + '. ' + btn('guia', ja.id, 'Abrir', 'fraco'); return; }
   if (!DEMO) { // Lista de Espera do SIGSS, pela função na nuvem; espera parar de digitar
@@ -1884,14 +1897,19 @@ async function protocoloNoSigss(cod) {
   const d = await sigssCodigo(cod);
   const box = $('#n-achou'); if (!box || normProt(valor('n-prot')) !== cod) { protUlt = null; return; }
   if (d.erro) protUlt = { cod, cls: 'achou', html: esc(d.erro) + ' Confira o número ou preencha à mão.' };
-  else {
+  else if (d.tipo === 'regulacao') { // SORE ainda na regulação: o SIGSS só diz a situação, sem o paciente
+    if (N) N.protDados = d;
+    const st = d.regulacao && d.regulacao.status;
+    protUlt = { cod, cls: 'achou ok', html: '<b>Este pedido está na regulação do SIGSS</b>' + (st ? ' (' + esc(NOME_REGU[st] || st.toLowerCase()) + ')' : '') + '. O SIGSS não mostra o paciente por este código: escreva o nome e o exame. A guia acompanha a regulação sozinha.' };
+  } else {
     const p = $('#n-pac'), pr = $('#n-proc');
     if (p && !p.value) p.value = d.paciente; if (pr && !pr.value) pr.value = d.proc;
     if (d.nasc && !valor('n-nasc')) poeData('n-nasc', d.nasc); if (d.cns && !valor('n-cns')) poe('n-cns', fCns(d.cns)); if (d.tel && !valor('n-tel')) poe('n-tel', d.tel);
     if (!isUBS() && d.ubs && !valor('n-ubs')) poe('n-ubs', d.ubs);
     if (N) N.protDados = d;
     const av = [];
-    if (d.situacao === 'AGD') av.push('No SIGSS este pedido já está agendado' + (d.data ? ' (' + brDeIso(d.data) + (d.hora ? ' às ' + d.hora : '') + ')' : '') + '.');
+    if (d.situacao === 'AGD') av.push('No SIGSS este pedido já está agendado' + (d.data ? ' (' + brDeIso(d.data) + (d.hora ? ' às ' + d.hora : '') + ')' : '') + '.' +
+      (isUBS() ? ' Se a guia de agendamento já está aqui, escolha "Já veio agendada"; se não, mande ao Agendamento: o app acha o agendamento sozinho.' : ''));
     if (d.situacao === 'EXC' || d.cancelado) av.push('No SIGSS este pedido está excluído ou cancelado.');
     if (isUBS() && d.ubs && d.ubs !== S.papel) av.push('No SIGSS, o pedido é da UBS ' + nomeUn(d.ubs) + '. Confira se a guia é desta UBS.');
     protUlt = { cod, cls: 'achou ok', html: '<b>Achei na Lista de Espera do SIGSS:</b> ' + esc(d.paciente) + ' · ' + esc(d.proc) + (av.length ? '<br>' + esc(av.join(' ')) : '') };
@@ -1922,7 +1940,13 @@ function novaOk() {
     const outros = (lidos.tels || []).filter(t => digitos(t).length >= 10 && digitos(t) !== digitos(d.tel)); if (outros.length) d.telsSigss = outros.slice(0, 3);
   }
   // papel SORE: a guia guarda o pedido de regulação; se ainda estiver pendente quando chegar ao Agendamento, vai para "Na regulação"
-  if (lidos && !lidos.erro && lidos.regulacao && lidos.paciente && parecido(lidos.paciente, d.paciente) >= 0.5) d.regulacao = Object.assign(reguDe(lidos.regulacao), { conferidoEm: agoraISO() });
+  if (lidos && !lidos.erro && lidos.regulacao && (lidos.semPaciente || (lidos.paciente && parecido(lidos.paciente, d.paciente) >= 0.5))) d.regulacao = Object.assign(reguDe(lidos.regulacao), { conferidoEm: agoraISO() });
+  if (!DEMO && lidos && !lidos.erro && lidos.semPaciente && lidos.sigss) d.sigss = Object.assign({}, lidos.sigss);
+  // situação do pedido na Lista de Espera na hora de lançar (28/11/2026): o cartão avisa "já agendado" ou "excluído",
+  // e a leitura automática acompanha (g.pedido, o mesmo campo que a função grava)
+  const lp = N.protDados;
+  if (!DEMO && lp && !lp.erro && (lp.tipo === 'protocolo' || lp.tipo === 'regulacao') && (lp.semPaciente || (lp.paciente && parecido(lp.paciente, d.paciente) >= 0.5)))
+    d.pedido = { situacao: lp.tipo === 'regulacao' ? 'REG' : (lp.cancelado ? 'EXC' : lp.situacao || ''), data: lp.data || '', hora: lp.hora || '', status: (lp.regulacao && lp.regulacao.status) || '', em: agoraISO(), buscadoEm: null };
   agir('Guia lançada: ' + d.paciente, () => {
     let g;
     if (isUBS()) g = modo === 'agendada' ? tLancarUBSAgendada(d, ubs, ag, q, p) : tLancarUBS(d, ubs, q, p);
@@ -2112,7 +2136,9 @@ async function sigssCodigo(cod) {
 }
 // Converte a resposta da função para o formato que as telas usam.
 function deSigss(x, tipo, cod) {
-  return { tipo: tipo || (x.tipo === 'exame' ? 'exame' : x.tipo === 'consulta' ? 'consulta' : x.tipo === 'regulacao' ? 'regulacao' : 'protocolo'), codigo: cod || x.codigo, regulacao: x.regulacao || null,
+  // o tipo que a função devolve vale mais que o do código: SORE- na Lista de Espera volta como protocolo (28/11/2026)
+  const tx = ['exame', 'consulta', 'regulacao', 'protocolo'].includes(x.tipo) ? x.tipo : null;
+  return { tipo: tx || tipo || 'protocolo', codigo: cod || x.codigo, regulacao: x.regulacao || null, semPaciente: !!x.semPaciente,
     paciente: x.paciente || '', nasc: x.nasc || '', cns: x.cns || '', tels: x.tels || [], tel: (x.tels || [])[0] || '',
     proc: x.proc || '', ubs: ubsDoSigss(x.ubsNome), ubsNome: x.ubsNome || '', protocolo: x.tipo === 'protocolo' ? x.codigo : '',
     situacao: x.situacao || '', cancelado: !!x.cancelado, data: x.data || '', hora: x.hora || '', local: x.local || '',
@@ -3077,7 +3103,7 @@ function desenharProcurar(nova) {
       const tags = [a.bateExame ? 'mesmo exame ou especialidade' : 'outro exame ou especialidade', a.mesmoPaciente ? 'mesmo cadastro' : pessoaBate(a) ? 'nome parecido' : 'nome diferente'];
       if (a.cancelado) tags.unshift('desmarcado no SIGSS'); else if (a.data < hoje) tags.unshift('data já passou');
       return '<div class="proc-item' + (bom ? ' bom' : vale(a) ? '' : ' ruim') + '"><b>' + esc(a.proc || (a.tipo === 'consulta' ? 'Consulta' : 'Exame')) + '</b><span>' + esc(fAg(a.ag)) + '</span>' +
-        '<small>' + esc(a.paciente || '') + (a.ubsNome ? ' · pedido de ' + esc(a.ubsNome) : '') + '</small><small>' + esc(tags.join(' · ')) + '</small>' +
+        '<small>' + esc(a.paciente || '') + (a.ubsNome ? ' · origem no SIGSS: ' + esc(a.ubsNome) : '') + '</small><small>' + esc(tags.join(' · ')) + '</small>' +
         (vale(a) ? '<div class="acoes">' + btn('proc-usar', g.id, ic('check') + 'É este', bom ? 'pri' : '', ' data-i="' + PROC.lista.indexOf(a) + '"') + '</div>' : '') + '</div>';
     }).join('') + '</div>' : '<p>Não achei agendamento desta pessoa no SIGSS. Se acabou de agendar, espere um pouco e procure de novo, ou confira se o nome está igual no SIGSS.</p>';
   }
@@ -3106,6 +3132,9 @@ async function marcarRegulacao(id) {
   const g2 = G(id); if (!g2 || (g2.etapa !== 'ag_agendar' && g2.etapa !== 'ag_fila')) return;
   const r = res && res.melhor;
   if (r && r.status === 'AUTORIZADO') { agir('No SIGSS o regulador já autorizou este pedido' + (r.desde ? ' em ' + fDia(r.desde) : '') + ': ele está na fila. Pode agendar.', () => { g2.regulacao = Object.assign({}, g2.regulacao || {}, reguDe(r), { conferidoEm: q0() }); guardaIsen(g2, res.isen); ev(g2, q0(), quem(), 'Conferido na regulação do SIGSS: o regulador já autorizou' + (r.codigo ? ' (' + r.codigo + ')' : '') + '. O pedido está na fila'); }); return; }
+  // o pedido da guia está na Lista de Espera (não na regulação): não marca. Caso do teste de 28/11/2026 (toque por engano).
+  const pe = g2.pedido && g2.pedido.situacao;
+  if (!r && (pe === 'ESP' || pe === 'AGD')) { toast(pe === 'AGD' ? 'Não marquei: no SIGSS este pedido já está agendado, não está na regulação. Toque em "Procurar no SIGSS".' : 'Não marquei: no SIGSS este pedido está na Lista de Espera, não na regulação. Pode agendar.'); return; }
   agir(r ? 'Na regulação: ' + g2.paciente + ' (' + NOME_REGU[r.status] + ').' : 'Marcada como na regulação. ' + (erro || res.motivo || 'Não achei este pedido na regulação do SIGSS.') + ' O app confere de novo sozinho.',
     () => { tRegulacao(g2, q0(), quem(), r || {}); if (res) guardaIsen(g2, res.isen); if (!r) ev(g2, q0(), 'Sistema', 'O pedido não foi achado na regulação do SIGSS na hora de marcar' + (erro ? ' (' + erro + ')' : '')); });
 }
