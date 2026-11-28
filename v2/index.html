@@ -619,7 +619,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.3.1 (28/11/2026)'
+  VERSAO: '2.4.0 (28/11/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -731,7 +731,46 @@ function emDU(n, hhmm) { const base = new Date(); const d = n === 0 ? new Date(b
 const fDia = d => { d = new Date(d); return DS[d.getDay()] + ' ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1); };
 const fHora = d => { d = new Date(d); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
 function fQuando(iso) { const d = new Date(iso); const dif = Math.round((dia0(new Date()) - dia0(d)) / 864e5); if (dif === 0) return 'hoje ' + fHora(d); if (dif === 1) return 'ontem ' + fHora(d); return fDia(d) + ' ' + fHora(d); }
-const fAg = ag => fDia(ag.quando) + ' às ' + fHora(ag.quando) + ', ' + ag.local;
+// Nome do local como o paciente conhece (28/11/2026). A guia guarda o nome do SIGSS, que é o que a leitura automática compara;
+// só a tela e a mensagem mostram este. A tabela cobre os nomes de empresa; o resto sai da regra geral. Mesma cópia na função sigss-agendamentos.
+const LOCAIS_NOMES = {
+  'DIAGNOSE I - CLINICA DE IMAGEM DIAGNOSE - JARABIZA CRUZ E CIA L': 'Clínica Diagnose (unidade 1)',
+  'DIAGNOSE UNIDADE 2': 'Clínica Diagnose (unidade 2)',
+  'CLINICA E DIAGNOSTICO POR IMAGEM ASSIS LTDA CDI': 'CDI - Clínica e Diagnóstico por Imagem (Assis)',
+  'CLINICA INTEGRADA ASSIS - BAMBINI': 'Clínica Integrada Assis (Bambini)',
+  'ZENOR LUIS ZUCHI - ULTRA ECO DIAGNOSTICOS': 'Ultra Eco Diagnósticos (Dr. Zenor Zuchi)',
+  'CARRETA MINISTERIO EXAMES - TOLEDO': 'Carreta de exames do Ministério (Toledo)',
+  'LABORATORIO DE ANALISES CLINICAS TUPASSI (LABORATORIO BRAGANTINA)': 'Laboratório Tupãssi (Bragantina)',
+  'ATIVSAUDE': 'Ativsaúde'
+};
+const LOC_SIGLAS = new Set('HF CDI CRE CPAC CEOP CIEMD CAD IMED UAPSF USF UBS CIASP PR SUS CS CEO CAPS APAE ESF UPA SAMU CISCOPAR MACC CTA CMR NEPS SMS PNE CISOP CIS I II III IV'.split(' '));
+const LOC_ACENTOS = { CLINICA: 'Clínica', CLINICAS: 'Clínicas', LABORATORIO: 'Laboratório', ANALISES: 'Análises', DIAGNOSTICO: 'Diagnóstico', DIAGNOSTICOS: 'Diagnósticos',
+  SAUDE: 'Saúde', MEDICA: 'Médica', MEDICO: 'Médico', MEDICOS: 'Médicos', CORACAO: 'Coração', CIRCULACAO: 'Circulação', PULMAO: 'Pulmão', SERVICOS: 'Serviços',
+  ESPACO: 'Espaço', PUBLICA: 'Pública', ASSISTENCIA: 'Assistência', HIPERBARICA: 'Hiperbárica', OTICA: 'Ótica', MINISTERIO: 'Ministério', GASTROCLINICA: 'Gastroclínica',
+  ODONTOLOGICA: 'Odontológica', ODONTOLOGICO: 'Odontológico', ATENCAO: 'Atenção', BASICA: 'Básica', FAMILIA: 'Família', SAO: 'São', JOAO: 'João', JOSE: 'José',
+  VITORIA: 'Vitória', MONACO: 'Mônaco', TUPASSI: 'Tupãssi', EFIGENIA: 'Efigênia', REGIAO: 'Região', URGENCIA: 'Urgência', AUDIO: 'Áudio' };
+const LOC_MINUSC = new Set('DE DA DO DAS DOS E EM POR A O NA NO PARA'.split(' '));
+function nomeLocal(s) {
+  s = String(s || '').trim(); if (!s) return s;
+  if (LOCAIS_NOMES[s]) return LOCAIS_NOMES[s];
+  if (s !== s.toUpperCase()) return s;   // escrito à mão: fica como está
+  const t = s.replace(/\s+(LTDA|EIRELI|S\/?A|S\/?C|ME|EPP)\b\.?/g, ' ').replace(/\s+E\s+CIA\b.*$/, '').replace(/\s+/g, ' ').trim() || s;
+  const ws = t.split(' ');
+  const um = w => /^[A-Z]$/.test(w);
+  return ws.map((w, i) => w.split(/([\-\/])/).map(x => {
+    const m = /^([(]*)(.*?)([).,]*)$/.exec(x); const a = m[1], p = m[2], z = m[3];
+    let r;
+    if (!p || p === '-' || p === '/') r = p;
+    else if (LOC_SIGLAS.has(p)) r = p;
+    else if (p === 'DR') r = 'Dr' + (z.charAt(0) === '.' ? '' : '.');
+    else if (um(p) && (um(ws[i - 1] || '') || um(ws[i + 1] || ''))) r = p;   // iniciais: "A A Vieira", "P K B"
+    else if (i > 0 && LOC_MINUSC.has(p)) r = p.toLowerCase();
+    else if (LOC_ACENTOS[p]) r = LOC_ACENTOS[p];
+    else r = p.charAt(0) + p.slice(1).toLowerCase();
+    return a + r + z;
+  }).join('')).join(' ');
+}
+const fAg = ag => fDia(ag.quando) + ' às ' + fHora(ag.quando) + ', ' + nomeLocal(ag.local);
 const fNasc = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || ''); };
 const nomeUn = id => id === AG ? 'Agendamento' : ((UBS.find(u => u.id === id) || {}).nome || '?');
 const corUn = id => id === AG ? 'var(--ink)' : ((UBS.find(u => u.id === id) || {}).cor || 'var(--muted)');
@@ -978,7 +1017,9 @@ function tDecidir(g, v, q, por) {
 function tRetirouAG(g, q, por) { g.holder = null; set(g, 'entregue', q); encerrarProblemas(g, q, 'Guia entregue'); ev(g, q, por, 'O paciente retirou a guia no próprio Agendamento'); }
 function tCancelar(g, q, por) { set(g, 'cancelada', q); encerrarProblemas(g, q, 'Guia cancelada'); ev(g, q, por, 'Guia cancelada'); }
 function tSimCancelou(g, q) {
-  g.problemas.push(prob('Prestador desmarcou ou remarcou', 'O agendamento de ' + fAg(g.ag) + ' foi cancelado no SIGSS. Avise o paciente.', q, SIGSS_POR, true));
+  const sabia = g.etapa !== 'ag_agendada' || g.avisado, volta = g.etapa === 'ag_agendada' ? ' A guia voltou para "Para agendar".' : '';
+  g.problemas.push(prob('Prestador desmarcou ou remarcou', 'O agendamento de ' + fAg(g.ag) + ' foi desmarcado ou cancelado no SIGSS.' + volta +
+    (sabia ? ' O paciente já pode saber desta data: avise que ela não vale mais.' : ' O paciente ainda não tinha sido avisado desta data: não precisa ligar por causa dela.'), q, SIGSS_POR, true));
   ev(g, q, SIGSS_POR, 'Agendamento cancelado no SIGSS (' + fAg(g.ag) + ')');
   if (g.etapa === 'ag_agendada') { g.agAnterior = g.ag; g.ag = null; g.avisado = false; set(g, 'ag_agendar', q); ev(g, q, 'Sistema', 'Voltou para "Para agendar"'); }
 }
@@ -1185,7 +1226,7 @@ function metaHTML(g, comEtapa) {
   if (g.etapa === 'ag_agendar') partes.push('aqui desde ' + fQuando(g.desde));
   if (g.etapa === 'ag_fila') partes.push('na fila desde ' + fDia(g.desde));
   if (g.etapa === 'ag_regulacao') partes.push(esc(reguTxt(g)));
-  if (g.ag && g.etapa !== 'ag_agendar' && g.etapa !== 'ag_fila') partes.push('<b>' + fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando) + '</b> · ' + esc(g.ag.local));
+  if (g.ag && g.etapa !== 'ag_agendar' && g.etapa !== 'ag_fila') partes.push('<b>' + fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando) + '</b> · ' + esc(nomeLocal(g.ag.local)));
   const pz = prazoTxt(g); if (pz) partes.push(pz);
   return partes.map(p => '<span>' + p + '</span>').join('');
 }
@@ -1193,7 +1234,7 @@ function metaHTML(g, comEtapa) {
 // No celular ficam um embaixo do outro; no computador viram colunas alinhadas entre as linhas da lista.
 function ondeHTML(g) {
   const p = [];
-  if (g.ag && g.etapa !== 'ag_agendar' && g.etapa !== 'ag_fila') p.push('<b>' + fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando) + '</b>', esc(g.ag.local));
+  if (g.ag && g.etapa !== 'ag_agendar' && g.etapa !== 'ag_fila') p.push('<b>' + fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando) + '</b>', esc(nomeLocal(g.ag.local)));
   if (g.etapa === 'ubs_mandar') p.push('lançada ' + fQuando(g.desde));
   if (g.etapa === 'malote_ida' || g.etapa === 'malote_volta') { const m = M(g.maloteId); if (m) p.push('malote <span class="mono">' + m.num + '</span>, saiu ' + fQuando(m.fechadoEm)); }
   if (g.etapa === 'ag_agendar') p.push('aqui desde ' + fQuando(g.desde));
@@ -1602,7 +1643,7 @@ function desenharGuia(nova) {
     (podeMexer(g) ? '<div>' + btn('resolver', g.id, 'Resolver', '', ' data-p="' + p.id + '"') + '</div>' : '') + '</div>').join('');
   const rel = g.problemas.filter(p => p.resolvido);
   const linhas = [];
-  if (g.ag) linhas.push(['Atendimento', fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando)], ['Local', esc(g.ag.local)]);
+  if (g.ag) linhas.push(['Atendimento', fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando)], ['Local', esc(nomeLocal(g.ag.local)) + (nomeLocal(g.ag.local) !== g.ag.local ? '<small style="display:block;color:var(--mut,#777)">No SIGSS: ' + esc(g.ag.local) + '</small>' : '')]);
   else if (g.agAnterior) linhas.push(['Agendamento cancelado', fAg(g.agAnterior)]);
   linhas.push(['Protocolo', g.protocolo ? '<span class="num">' + esc(g.protocolo) + '</span>' : '—']);
   if (g.regulacao && (g.regulacao.status || g.regulacao.codigo || g.etapa === 'ag_regulacao')) linhas.push(['Regulação', esc(reguTxt(g)) +
@@ -1660,7 +1701,7 @@ function folhaImpressao(m) {
     const tags = [g.urgente ? 'URGENTE' : '', g.transporte ? 'precisa de transporte' : ''].filter(Boolean).join(' · ');
     return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(g.paciente) + '</b>' + (g.nasc ? '<small>nasc. ' + esc(fNasc(g.nasc)) + '</small>' : '') + (tags ? '<small class="tags">' + tags + '</small>' : '') + '</td>' +
       '<td>' + esc(g.proc) + '</td><td class="mono">' + (g.protocolo ? esc(g.protocolo) : '—') + '</td>' +
-      (volta ? '<td>' + (g.ag ? esc(fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando)) + '<small>' + esc(g.ag.local) + '</small>' : '—') + '</td>' : '') +
+      (volta ? '<td>' + (g.ag ? esc(fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando)) + '<small>' + esc(nomeLocal(g.ag.local)) + '</small>' : '—') + '</td>' : '') +
       '<td class="ck"><span class="box"></span></td></tr>';
   }).join('');
   return '<div class="folha"><div class="corte"><div class="corte-t">✂ Recorte na linha tracejada e cole na frente do envelope</div>' + etiqueta(m) + '</div>' +
@@ -1856,10 +1897,12 @@ function desenharNova(nova) {
     (!ubsMode ? '<div class="campo"><label for="n-ubs">UBS do paciente</label><select id="n-ubs"><option value="">Escolha a UBS</option>' + UBS.map(u => '<option value="' + u.id + '">' + esc(u.nome) + '</option>').join('') + '</select>' + er('ubs') + '</div>' : '') +
     (ag ? '<div class="grade2">' + campoData('n-data', 'Data do atendimento', er('data')) + campoHora('n-hora', 'Hora', er('hora')) + '</div>' +
       '<div class="campo"><label for="n-local">Local</label><input id="n-local" data-sug="locais" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off">' + er('local') + '</div>' + tel : '') +
-    '<details class="mais"' + (N.erros.nasc || N.erros.cns ? ' open' : '') + '><summary>Mais dados <span class="op" style="margin-left:6px">(opcional)</span></summary><div>' +
-    campoData('n-nasc', 'Data de nascimento', er('nasc')) +
-    '<div class="campo"><label for="n-cns">Cartão do SUS</label><input id="n-cns" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="000 0000 0000 0000">' + er('cns') +
-    '<small class="dica">Se tiver no papel, ajuda o app a achar o agendamento no SIGSS.</small></div>' + (ag ? '' : tel) +
+    // Cartão do SUS fora de "Mais dados" (28/11/2026): sem protocolo, é o que deixa a leitura automática agendar sozinha.
+    '<div class="campo"><label for="n-cns">Cartão do SUS <span class="op">(se tiver no papel)</span></label><input id="n-cns" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="000 0000 0000 0000">' + er('cns') +
+    (N.avisoSemCns ? '<span class="erro">Sem protocolo e sem cartão do SUS, o app não acha o agendamento sozinho: só sugere, e alguém precisa conferir. Se o cartão estiver no papel, escreva aqui. Para lançar assim mesmo, toque de novo em "Lançar guia".</span>'
+      : '<small class="dica">Sem protocolo, o cartão é o que faz o app achar o agendamento no SIGSS sozinho.</small>') + '</div>' +
+    '<details class="mais"' + (N.erros.nasc ? ' open' : '') + '><summary>Mais dados <span class="op" style="margin-left:6px">(opcional)</span></summary><div>' +
+    campoData('n-nasc', 'Data de nascimento', er('nasc')) + (ag ? '' : tel) +
     '<label class="tog"><input type="checkbox" id="n-urg"> Urgente</label><label class="tog"><input type="checkbox" id="n-transp"> Precisa de transporte</label>' +
     '<div class="campo"><label for="n-obs">Observação</label><textarea id="n-obs"></textarea></div></div></details>' + listas() +
     '</div><div class="sh-f"><button type="submit" class="btn pri big">' + ic('plus') + 'Lançar guia</button></div></form>';
@@ -1929,6 +1972,9 @@ function novaOk() {
     if (!dt) er.data = erroData('n-data', true); if (!hr) er.hora = erroHora('n-hora'); if (!lc) er.local = 'Escreva o local.'; if (!d.tel) er.tel = 'Escreva o telefone.';
     if (dt && hr) ag = { quando: new Date(dt + 'T' + hr).toISOString(), local: lc };
   }
+  // Aviso (não erro) uma vez: guia que vai ser agendada, sem protocolo, sem código lido e sem cartão (28/11/2026).
+  const semRef = N.modo !== 'agendada' && !normProt(d.protocolo) && !N.lida && !d.cns;
+  if (!Object.keys(er).length && semRef && !N.avisoSemCns) { N.avisoSemCns = true; N.erros = {}; desenharNova(); const i = $('#n-cns'); if (i) i.focus(); return; }
   if (Object.keys(er).length) { N.erros = er; desenharNova(); const e = document.querySelector('.sheet .erro'); const c = e && e.closest('.campo'); const i = c && c.querySelector('input,select,textarea'); if (i) i.focus(); return; }
   const q = agoraISO(), p = quem(), modo = N.modo, lida = N.lida || null;
   if (lida && lida.tipo !== 'regulacao') { d.codigo = lida.codigo || ''; d.lida = lida.tipo; }
@@ -2696,7 +2742,7 @@ const fDiaPac = d => { d = new Date(d); return DL[d.getDay()] + ', ' + p2(d.getD
 const minusc = s => s ? s.charAt(0).toLowerCase() + s.slice(1) : '';
 function textoPronto(g) {
   const nome = g.paciente.split(' ')[0]; const proc = minusc(g.proc);
-  const quando = g.ag ? fDiaPac(g.ag.quando) + ', às ' + fHora(g.ag.quando) + ', em ' + g.ag.local : '';
+  const quando = g.ag ? fDiaPac(g.ag.quando) + ', às ' + fHora(g.ag.quando) + ', em ' + nomeLocal(g.ag.local) : '';
   const doc = 'Traga um documento com foto e o cartão do SUS.';
   const fecho = 'Se não puder ir, avise por esta conversa, para a vaga ficar para outra pessoa.';
   if (isAG()) {
