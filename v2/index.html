@@ -619,7 +619,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.3.0 (28/11/2026)'
+  VERSAO: '2.3.1 (28/11/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -1900,7 +1900,8 @@ async function protocoloNoSigss(cod) {
   else if (d.tipo === 'regulacao') { // SORE ainda na regulação: o SIGSS só diz a situação, sem o paciente
     if (N) N.protDados = d;
     const st = d.regulacao && d.regulacao.status;
-    protUlt = { cod, cls: 'achou ok', html: '<b>Este pedido está na regulação do SIGSS</b>' + (st ? ' (' + esc(NOME_REGU[st] || st.toLowerCase()) + ')' : '') + '. O SIGSS não mostra o paciente por este código: escreva o nome e o exame. A guia acompanha a regulação sozinha.' };
+    if (st === 'AUTORIZADO') protUlt = { cod, cls: 'achou', html: '<b>Pedido autorizado pelo regulador, mas não está mais na Lista de Espera do SIGSS</b> (foi excluído). Confira no SIGSS antes de lançar. O SIGSS não mostra o paciente por este código: se lançar, escreva o nome e o exame.' };
+    else protUlt = { cod, cls: 'achou ok', html: '<b>Este pedido está na regulação do SIGSS</b>' + (st ? ' (' + esc(NOME_REGU[st] || st.toLowerCase()) + ')' : '') + '. O SIGSS não mostra o paciente por este código: escreva o nome e o exame. A guia acompanha a regulação sozinha.' };
   } else {
     const p = $('#n-pac'), pr = $('#n-proc');
     if (p && !p.value) p.value = d.paciente; if (pr && !pr.value) pr.value = d.proc;
