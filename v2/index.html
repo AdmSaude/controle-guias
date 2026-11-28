@@ -619,7 +619,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.1.0 (26/11/2026)'
+  VERSAO: '2.2.0 (28/11/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -2004,6 +2004,10 @@ function atualizarExt(el) {
    NO PROTÓTIPO NÃO HÁ SIGSS: simSIGSS() inventa a resposta. Código de um papel de verdade é ligado a uma guia fictícia,
    sempre a mesma para o mesmo código, com aviso na tela. A imagem é lida no aparelho e não é guardada nem enviada. */
 const LIB_ZXING = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+// PDF (guia salva ou recebida por e-mail): o pdf.js desenha a página no aparelho e o mesmo leitor procura o código.
+// O arquivo não é guardado nem enviado. A 3.11 é a última com build UMD (a 4 só tem módulo).
+const LIB_PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+const LIB_PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 const TIPOS_PAPEL = { protocolo: 'protocolo da Lista de Espera do SIGSS', exame: 'guia de exame do SIGSS', consulta: 'guia de consulta do SIGSS', regulacao: 'pedido de regulação do SIGSS (SORE)', ids: 'comprovante do IDS do CISCOPAR' };
 const PAPEL_AGENDADO = { exame: true, consulta: true, ids: true };
 const PARTICULAS = ['da', 'de', 'do', 'das', 'dos', 'e', 'di', 'du', 'por', 'com', 'em', 'na', 'no', 'nas', 'nos'];
@@ -2191,6 +2195,28 @@ async function codigoNaFoto(img) {
   for (const [x, y, ww, hh, mx, esc, giro] of partes) { const k = await codigoNaImagem(recorte(img, x * w, y * h, ww * w, hh * h, mx, esc, giro)); if (k) return k; }
   return null;
 }
+const ehPdf = f => !!f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
+// Até 3 páginas: cada uma é desenhada a ~200 dpi e lida como foto; se o código não sair da imagem, procura o número
+// LIES/EXAM/AGCO/SORE no texto do PDF. Os 13 números do IDS só valem pelo código de barras (no texto há outros números).
+async function codigoNoPdf(file) {
+  await comPrazo(carregarScript(LIB_PDFJS), 30000, 'pdf.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = LIB_PDFJS_WORKER;
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  try {
+    let texto = '';
+    for (let p = 1; p <= Math.min(doc.numPages, 3); p++) {
+      const pg = await doc.getPage(p);
+      const v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: Math.min(3, 2400 / Math.max(v1.width, v1.height)) });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: g, viewport: vp }).promise;
+      const k = await codigoNaFoto(c); if (k) return k;
+      try { texto += ' ' + (await pg.getTextContent()).items.map(i => i.str).join(' '); } catch (e) { }
+    }
+    const m = /\b(LIES|EXAM|AGCO|SORE)\s*-?\s*(\d+)\s*-\s*(\d)\s*-\s*(\d{2})(?!\d)/.exec(texto.toUpperCase());
+    return m ? limparCodigo(m[1] + '-' + m[2] + '-' + m[3] + '-' + m[4]) : null;
+  } finally { try { doc.destroy(); } catch (e) { } }
+}
 function imagemDeBlob(b) {
   return new Promise((ok, erro) => { const u = URL.createObjectURL(b); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => { URL.revokeObjectURL(u); erro(new Error('imagem')); }; i.src = u; });
 }
@@ -2206,7 +2232,7 @@ function abrirLeitor(alvo) {
     '<div class="lt-p" id="lt-p"></div>' +
     // fixos, fora do painel que é redesenhado: a foto escolhida não se perde se o painel mudar no meio
     '<input type="file" id="lt-foto-cap" class="lt-file" accept="image/*" capture="environment" data-act="lt-foto" tabindex="-1" aria-hidden="true">' +
-    '<input type="file" id="lt-foto-gal" class="lt-file" accept="image/*" data-act="lt-foto" tabindex="-1" aria-hidden="true"></div>';
+    '<input type="file" id="lt-foto-gal" class="lt-file" accept="image/*,application/pdf,.pdf" data-act="lt-foto" tabindex="-1" aria-hidden="true"></div>';
   LT.video = $('#lt-video');
   desenharLeitor(); $('#lt-tit').focus({ preventScroll: true });
   const eu = LT;
@@ -2293,8 +2319,8 @@ function painelCamera() {
     '<button type="submit" class="btn pri">' + ic('search') + 'Buscar</button></div>' + (eu.erroDig ? '<span class="erro">' + esc(eu.erroDig) + '</span>' : '') +
     '<small>LIES-…, EXAM-…, AGCO-…, SORE-… ou os 13 números do comprovante do IDS.' + (DEMO ? ' No modo de treino, qualquer código nesse formato funciona.</small>' + exemplosCodigo(eu.alvo) : '</small>') + '</form>' : '';
   const digBt = eu.digitar ? '' : '<button type="button" class="btn" data-act="lt-digitar">Digitar o número</button>';
-  const corpo = eu.camera === 'sem' ? '<div class="lt-bts">' + foto(true, 'Tirar foto do código', 'pri big') + '</div><div class="lt-bts2">' + foto(false, 'Escolher uma foto já tirada', '') + digBt + '</div>'
-    : '<div class="lt-bts2">' + digBt + foto(false, 'Escolher uma foto já tirada', '') + '</div>';
+  const corpo = eu.camera === 'sem' ? '<div class="lt-bts">' + foto(true, 'Tirar foto do código', 'pri big') + '</div><div class="lt-bts2">' + foto(false, 'Escolher uma foto ou PDF', '') + digBt + '</div>'
+    : '<div class="lt-bts2">' + digBt + foto(false, 'Escolher uma foto ou PDF', '') + '</div>';
   return topo + aviso + dig + corpo + '<p class="lt-priv">Só o código de barras é lido. A imagem fica no aparelho e não é guardada nem enviada; os dados vêm do SIGSS.</p>';
 }
 function painelBuscando() {
@@ -2541,6 +2567,20 @@ function terminarLeitura() { const eu = LT; if (!eu) return; if (!eu.feitas.leng
 async function lerArquivo(file) {
   const eu = LT; if (!eu) return;
   pararCamera(eu); eu.codigo = null; eu.fase = 'buscando'; desenharLeitor();
+  if (ehPdf(file)) {
+    await prepararCodigo();
+    let k = null, falha = null;
+    try { k = await comPrazo(codigoNoPdf(file), 40000, 'pdf'); } catch (e) { falha = /pdf\.js|não carregou/.test(String(e && e.message)) ? 'lib' : 'abrir'; }
+    if (LT !== eu) return;
+    if (!k) {
+      eu.fase = 'camera'; eu.digitar = true;
+      eu.aviso = falha === 'lib' ? '<b>O leitor de PDF não carregou.</b> Veja se o aparelho está com internet e tente de novo, ou digite o número que fica embaixo do código.'
+        : falha ? '<b>Não consegui abrir esse PDF.</b> Ele pode estar protegido ou com defeito. Tente outro, ou digite o número que fica embaixo do código.'
+        : '<b>Não achei o código de barras nesse PDF.</b> Olhei as 3 primeiras páginas. Se for uma foto escaneada muito pequena, digite o número que fica embaixo do código.';
+      desenharLeitor(); if (!eu.stream && eu.camera === 'ok') ligarCamera(eu); return;
+    }
+    eu.ultimo = null; processarCodigo(eu, k); return;
+  }
   let img; try { img = await imagemDeBlob(file); } catch (e) { img = null; }
   let k = null;
   if (img) { await prepararCodigo(); try { k = await comPrazo(codigoNaFoto(img), 20000, 'código'); } catch (e) { k = null; } }
