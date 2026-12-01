@@ -65,6 +65,14 @@ b{font-weight:650}
 /* modo normal: a barra de cima mostra quem está logado, a conexão e o "Ver como" do administrador */
 .proto.real{background:var(--surface);border-bottom:1px solid var(--line);color:var(--muted)}
 .proto.real .pbtn{border:1px solid var(--line-strong);color:var(--fg)}
+/* Acessos (01/12/2026) */
+.pend-b{display:inline-block;min-width:18px;height:18px;line-height:18px;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--bad);color:var(--on-bad);font-size:11px;font-weight:700;text-align:center}
+.pend-b:empty{display:none}
+.ac-l{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-top:12px;background:var(--surface)}
+.ac-l.pend{background:var(--warn-soft);border-color:var(--warn)}
+.ac-q b{font-size:15px}.ac-q small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}
+.ac-tag{display:inline-block;font-size:11.5px;font-weight:700;color:var(--warn);margin-left:4px}
+.ac-l .grade2{margin-top:8px}.ac-l .acoes{margin-top:4px}
 .quem-sou{font-weight:650;color:var(--fg);max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conex{display:inline-flex;align-items:center;gap:6px;font-size:12.5px}
 .conex i{width:8px;height:8px;border-radius:50%;background:var(--s6)}
@@ -619,7 +627,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.4.0 (28/11/2026)'
+  VERSAO: '2.5.0 (01/12/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -801,6 +809,7 @@ const isAG = () => S.papel === AG;
 const isADM = () => S.papel === ADM;
 // Quem fez: no modo normal, o nome da pessoa e o lugar (fica na linha do tempo de cada guia).
 let EU = null; // { id, nome, email, papel ('ubs' | 'central' | 'admin'), unidade (texto) }
+let PENDENTES = 0; // pedidos de acesso aguardando liberação (só o administrador vê; tela Acessos)
 function quem() {
   const lugar = isAG() ? 'Agendamento' : isADM() ? 'Administrador' : 'UBS ' + nomeUn(S.papel);
   if (DEMO || !EU) return isAG() ? 'Agendamento (você)' : isADM() ? 'Administrador (você)' : 'Recepção UBS ' + nomeUn(S.papel) + ' (você)';
@@ -1522,7 +1531,8 @@ function render() {
     ? '<div class="proto"><div class="wrap"><span class="proto-tag">Modo de treino · dados fictícios</span><label for="ver-como">Ver como</label><select id="ver-como" data-act="ver-como">' + opts + '</select><span class="esp"></span>' +
       '<button type="button" class="pbtn" data-act="tarefas">Tarefas do teste</button><button type="button" class="pbtn" data-act="reset">Recomeçar</button></div></div>'
     : '<div class="proto real"><div class="wrap">' + (EU && EU.papel === 'admin' ? '<label for="ver-como">Ver como</label><select id="ver-como" data-act="ver-como">' + opts + '</select>' : '') +
-      '<span class="esp"></span><span class="quem-sou">' + esc(EU ? (EU.nome || EU.email) : '') + '</span>' + estadoConexao() +
+      '<span class="esp"></span>' + (EU && EU.papel === 'admin' ? '<button type="button" class="pbtn" data-act="acessos">Acessos<span class="pend-b" id="badge-acessos">' + (PENDENTES || '') + '</span></button>' : '') +
+      '<span class="quem-sou">' + esc(EU ? (EU.nome || EU.email) : '') + '</span>' + estadoConexao() +
       '<button type="button" class="pbtn" data-act="sair">Sair</button></div></div>';
   $('#app').innerHTML = '<div id="aviso-topo">' + avisoHTML() + '</div>' + barra +
     '<div class="shell"><aside class="lado" aria-label="Menu">' +
@@ -1632,6 +1642,7 @@ function acoesDetalhe(g) {
       a.push(btn('decidir', g.id, 'Pedir a guia de volta', 'pri', ' data-v="devolver"'), btn('decidir', g.id, 'Arquivar na UBS', '', ' data-v="arquivar"'));
     }
   }
+  if (podeCorrigir(g)) mais.unshift(btn('corrigir', g.id, 'Corrigir dados da guia'));
   let h = a.length ? '<div class="acoes">' + a.join('') + '</div>' : '';
   if (mais.length) h += '<details class="mais"><summary>Mais ações</summary><div class="acoes">' + mais.join('') + '</div></details>';
   return h;
@@ -1643,7 +1654,7 @@ function desenharGuia(nova) {
     (podeMexer(g) ? '<div>' + btn('resolver', g.id, 'Resolver', '', ' data-p="' + p.id + '"') + '</div>' : '') + '</div>').join('');
   const rel = g.problemas.filter(p => p.resolvido);
   const linhas = [];
-  if (g.ag) linhas.push(['Atendimento', fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando)], ['Local', esc(nomeLocal(g.ag.local)) + (nomeLocal(g.ag.local) !== g.ag.local ? '<small style="display:block;color:var(--mut,#777)">No SIGSS: ' + esc(g.ag.local) + '</small>' : '')]);
+  if (g.ag) linhas.push(['Atendimento', fDia(g.ag.quando) + ' às ' + fHora(g.ag.quando)], ['Local', esc(nomeLocal(g.ag.local)) + (nomeLocal(g.ag.local) !== g.ag.local ? '<small style="display:block;color:var(--muted)">No SIGSS: ' + esc(g.ag.local) + '</small>' : '')]);
   else if (g.agAnterior) linhas.push(['Agendamento cancelado', fAg(g.agAnterior)]);
   linhas.push(['Protocolo', g.protocolo ? '<span class="num">' + esc(g.protocolo) + '</span>' : '—']);
   if (g.regulacao && (g.regulacao.status || g.regulacao.codigo || g.etapa === 'ag_regulacao')) linhas.push(['Regulação', esc(reguTxt(g)) +
@@ -2726,6 +2737,52 @@ function abrirTransferir(id, erro) {
     '<p class="dica">Use quando o paciente mudou de unidade. ' + (g.etapa === 'ubs_paciente' ? 'O papel volta ao Agendamento no próximo malote e segue para a UBS nova.' : 'A guia passa a ser da UBS nova.') + '</p>' +
     '<div class="campo"><label for="tr-ubs">UBS nova</label><select id="tr-ubs"><option value="">Escolha a UBS</option>' + UBS.filter(u => u.id !== g.ubs).map(u => '<option value="' + u.id + '">' + esc(u.nome) + '</option>').join('') + '</select>' + (erro ? '<span class="erro">' + erro + '</span>' : '') + '</div>', 'transf-ok', 'Transferir'), !erro);
 }
+// Corrigir dados de uma guia lançada errada (01/12/2026, pedido da equipe): antes só dava para cancelar e lançar de novo.
+// Quem está com a guia corrige; a linha do tempo guarda o que mudou. Protocolo, paciente, cartão ou exame novos
+// apagam o que o app tinha ligado do SIGSS (pedido, sugestão, cadastro), para a leitura automática conferir de novo.
+const podeCorrigir = g => !fim(g) && ((isUBS() && g.holder === S.papel && (g.etapa === 'ubs_mandar' || g.etapa === 'ubs_paciente')) ||
+  (isAG() && ['ag_agendar', 'ag_fila', 'ag_regulacao', 'ag_agendada'].indexOf(g.etapa) >= 0));
+function abrirCorrigir(id, erros) {
+  const g = G(id); const nova = !(sheetAtual && sheetAtual.tipo === 'corrigir' && sheetAtual.id === id); sheetAtual = { tipo: 'corrigir', id };
+  erros = erros || {}; const er = k => erros[k] ? '<span class="erro">' + erros[k] + '</span>' : '';
+  pintar(folhaForm('Corrigir dados da guia', '<div class="g-meta"><span>Lançada como: ' + esc(g.paciente) + ' · ' + esc(g.proc) + '</span></div>',
+    '<p class="dica">Corrija só o que foi lançado errado. A linha do tempo guarda o que mudou e quem mudou.' + (g.ag ? ' A data e o local do atendimento não mudam aqui.' : '') + '</p>' +
+    '<div class="campo"><label for="c-pac">Paciente</label><input id="c-pac" autocomplete="off" value="' + esc(g.paciente) + '">' + er('pac') + '</div>' +
+    '<div class="campo"><label for="c-proc">Exame ou consulta</label><input id="c-proc" data-sug="procs" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" value="' + esc(g.proc) + '">' + er('proc') + '</div>' +
+    '<div class="campo"><label for="c-prot">Protocolo de acompanhamento <span class="op">(se tiver)</span></label><input id="c-prot" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="LIES-000000-0-00" value="' + esc(g.protocolo || '') + '">' + er('prot') + '</div>' +
+    '<div class="campo"><label for="c-cns">Cartão do SUS <span class="op">(se tiver)</span></label><input id="c-cns" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="000 0000 0000 0000" value="' + esc(g.cns ? fCns(g.cns) : '') + '">' + er('cns') + '</div>' +
+    campoData('c-nasc', 'Data de nascimento', er('nasc'), true) +
+    '<div class="campo"><label for="c-tel">Telefone <span class="op">(opcional)</span></label><input id="c-tel" type="tel" inputmode="tel" autocomplete="off" value="' + esc(g.tel || '') + '"></div>' +
+    '<label class="tog"><input type="checkbox" id="c-urg"' + (g.urgente ? ' checked' : '') + '> Urgente</label><label class="tog"><input type="checkbox" id="c-transp"' + (g.transporte ? ' checked' : '') + '> Precisa de transporte</label>' +
+    '<div class="campo"><label for="c-obs">Observação</label><textarea id="c-obs">' + esc(g.obs || '') + '</textarea></div>' + listas(), 'corrigir-ok', 'Salvar correção'), nova);
+  if (nova && g.nasc) poeData('c-nasc', g.nasc);
+}
+function corrigirOk() {
+  const g = G(sheetAtual.id);
+  const d = { paciente: valor('c-pac'), proc: valor('c-proc'), protRaw: valor('c-prot'), cns: digitos(valor('c-cns')), nasc: valorData('c-nasc'), tel: valor('c-tel'),
+    urgente: valor('c-urg') === true, transporte: valor('c-transp') === true, obs: valor('c-obs') };
+  const er = {};
+  if (!d.paciente) er.pac = 'Escreva o nome do paciente.'; if (!d.proc) er.proc = 'Escreva o exame ou a consulta.';
+  const prot = d.protRaw ? normProt(d.protRaw) : ''; if (d.protRaw && !prot) er.prot = 'Protocolo fora do formato: LIES-número-dígito-dois dígitos (ou SORE-…).';
+  if (d.cns && d.cns.length !== 15) er.cns = 'O cartão do SUS tem 15 números.';
+  if (erroData('c-nasc', false)) er.nasc = erroData('c-nasc', false);
+  if (Object.keys(er).length) { abrirCorrigir(g.id, er); return; }
+  const campos = [['paciente', 'Paciente', d.paciente], ['proc', 'Exame ou consulta', d.proc], ['protocolo', 'Protocolo', prot || ''], ['cns', 'Cartão do SUS', d.cns],
+    ['nasc', 'Nascimento', d.nasc || ''], ['tel', 'Telefone', d.tel], ['urgente', 'Urgente', d.urgente], ['transporte', 'Transporte', d.transporte], ['obs', 'Observação', d.obs]];
+  const mud = campos.filter(([k, , v]) => (g[k] == null ? '' : g[k]) !== v);
+  if (!mud.length) { voltarParaGuia(g.id); toast('Nada mudou.'); return; }
+  const mostra = (k, v) => typeof v === 'boolean' ? (v ? 'sim' : 'não') : k === 'nasc' ? (v ? brDeIso(v) : 'vazio') : k === 'cns' ? (v ? fCns(v) : 'vazio') : (v === '' ? 'vazio' : v);
+  agir('Guia corrigida.', () => {
+    const muda = k => mud.some(m => m[0] === k);
+    const novoPac = muda('paciente') && parecido(g.paciente, d.paciente) < 0.5;
+    const txt = mud.map(([k, rot, v]) => rot + ': ' + mostra(k, g[k] == null ? '' : g[k]) + ' → ' + mostra(k, v)).join('; ');
+    mud.forEach(([k, , v]) => { g[k] = v; });
+    // o que estava ligado ao dado errado sai, para não casar a guia com o pedido ou o paciente de outra pessoa
+    if (muda('protocolo') || novoPac) { delete g.pedido; delete g.sigss; delete g.regulacao; delete g.codigo; delete g.lida; }
+    if (muda('protocolo') || novoPac || muda('cns') || muda('proc')) delete g.sugestao;
+    ev(g, q0(), quem(), 'Dados corrigidos: ' + txt);
+  }, () => voltarParaGuia(g.id));
+}
 function abrirTelefone(id) {
   const g = G(id); sheetAtual = { tipo: 'telefone', id };
   pintar(folhaForm('Telefone do paciente', '<div class="g-meta"><span>' + esc(g.paciente) + '</span></div>',
@@ -2863,6 +2920,9 @@ function backendReal() {
     async perfil(uid) { return ok(await sb.from('perfis').select('user_id,nome,email,unidade_id,papel').eq('user_id', uid).maybeSingle()); },
     async unidades() { return ok(await sb.from('unidades').select('id,nome,cnes,tipo,ativa').order('nome')); },
     async aviso() { return ok(await sb.from('aviso_sistema').select('*').eq('id', 1).maybeSingle()); },
+    // Acessos (01/12/2026): o mesmo da v1. A regra do banco só deixa o administrador ver todos e mudar o papel.
+    async perfis() { return ok(await sb.from('perfis').select('user_id,nome,email,unidade_pedida_id,unidade_id,papel,criado_em').order('criado_em', { ascending: false })); },
+    async salvarPerfil(uid, unidade, papel) { ok(await sb.from('perfis').update({ unidade_id: unidade, papel }).eq('user_id', uid)); },
     guias: desde => linhas('cg2_guias', 'aberta.eq.true,atualizado_em.gte."' + desde + '"'),
     malotes: desde => linhas('cg2_malotes', 'recebido.eq.false,atualizado_em.gte."' + desde + '"'),
     async malotesPorId(ids) { return ids.length ? ok(await sb.from('cg2_malotes').select('id,versao,dados').in('id', ids)) : []; },
@@ -3083,6 +3143,50 @@ async function aoMudarSessao(ev, s) {
   catch (e) { telaBase('<p>Não consegui abrir o app: ' + esc(textoErro(e)) + '</p><div class="acoes">' + btn('pend-verificar', '', 'Tentar de novo', 'pri') + btn('sair', '', 'Sair') + '</div>'); }
   finally { CARREGANDO = null; }
 }
+/* Acessos (01/12/2026): o administrador libera quem pediu acesso sem precisar abrir a v1. Mesma regra da v1:
+   UBS vê só a própria unidade; Central vê todas; Administrador também libera acessos. */
+let ACESSOS = null, PEND_T = null;
+const PAPEL_NOME = { ubs: 'UBS', central: 'Central de agendamento', admin: 'Administrador', bloqueado: 'Bloqueado' };
+function pintarPendentes() { const b = document.getElementById('badge-acessos'); if (b) b.textContent = PENDENTES || ''; }
+async function contarPendentes() {
+  if (DEMO || !BACK || !BACK.perfis || !EU || EU.papel !== 'admin') return;
+  try { PENDENTES = (await BACK.perfis()).filter(p => p.papel === 'pendente').length; pintarPendentes(); } catch (e) { /* tenta na próxima */ }
+}
+async function abrirAcessos() {
+  sheetAtual = { tipo: 'acessos' };
+  pintar(head('Acessos') + '<div class="sh-b"><p class="dica">Carregando…</p></div>', true);
+  try { const [ps, uns] = await Promise.all([BACK.perfis(), BACK.unidades()]); ACESSOS = { ps: ps || [], uns: (uns || []).filter(u => u.ativa !== false) }; }
+  catch (e) { if (sheetAtual && sheetAtual.tipo === 'acessos') pintar(head('Acessos') + '<div class="sh-b"><p class="erro">' + esc(textoErro(e)) + '</p></div>'); return; }
+  if (sheetAtual && sheetAtual.tipo === 'acessos') desenharAcessos();
+}
+function desenharAcessos() {
+  const ordem = { pendente: 0, ubs: 1, central: 2, admin: 3, bloqueado: 4 };
+  const ps = ACESSOS.ps.slice().sort((a, b) => ((ordem[a.papel] ?? 9) - (ordem[b.papel] ?? 9)) || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+  PENDENTES = ps.filter(p => p.papel === 'pendente').length; pintarPendentes();
+  const nomeU = id => { const u = ACESSOS.uns.find(x => String(x.id) === String(id)); return u ? u.nome : '—'; };
+  const opU = sel => '<option value="">(sem unidade)</option>' + ACESSOS.uns.map(u => '<option value="' + u.id + '"' + (String(u.id) === String(sel) ? ' selected' : '') + '>' + esc(u.nome) + '</option>').join('');
+  const opP = sel => Object.keys(PAPEL_NOME).map(k => '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + PAPEL_NOME[k] + '</option>').join('');
+  const linha = p => {
+    const pend = p.papel === 'pendente', uid = esc(p.user_id);
+    return '<div class="ac-l' + (pend ? ' pend' : '') + '"><div class="ac-q"><b>' + esc(p.nome || '(sem nome)') + '</b>' + (pend ? ' <span class="ac-tag">Aguardando liberação</span>' : '') +
+      '<small>' + esc(p.email || '') + ' · pediu ' + esc(p.unidade_pedida_id ? nomeU(p.unidade_pedida_id) : 'sem unidade') + ' · desde ' + esc(fQuando(p.criado_em)) + '</small></div>' +
+      '<div class="grade2"><div class="campo"><label for="au-' + uid + '">Unidade</label><select id="au-' + uid + '">' + opU(p.unidade_id != null ? p.unidade_id : (pend ? p.unidade_pedida_id : '')) + '</select></div>' +
+      '<div class="campo"><label for="ap-' + uid + '">Papel</label><select id="ap-' + uid + '">' + opP(pend ? 'ubs' : p.papel) + '</select></div></div>' +
+      '<div class="acoes">' + btn('acesso-salvar', uid, pend ? ic('check') + 'Liberar' : 'Salvar', pend ? 'pri' : '') + '</div></div>';
+  };
+  pintar(head('Acessos', '<div class="g-meta"><span>' + (PENDENTES ? plural(PENDENTES, 'pedido aguardando', 'pedidos aguardando') : 'Nenhum pedido aguardando') + '</span></div>') +
+    '<div class="sh-b"><p class="dica">Quem pede acesso aparece primeiro, em amarelo. Confira o nome e a unidade, escolha o papel e toque em <b>Liberar</b>. <b>UBS</b> vê só a própria unidade; <b>Central</b> vê todas; <b>Administrador</b> também libera acessos. Depois, a pessoa toca em "Verificar de novo".</p>' +
+    ps.map(linha).join('') + '</div>', false);
+}
+async function salvarAcesso(uid) {
+  const u = valor('au-' + uid), papel = valor('ap-' + uid); const unidade = u ? Number(u) : null;
+  if (papel === 'ubs' && !unidade) { toast('Para o papel UBS, escolha a unidade.'); return; }
+  if (uid === EU.id && papel !== 'admin') { toast('Você não pode tirar o próprio acesso de administrador por aqui.'); return; }
+  try { await BACK.salvarPerfil(uid, unidade, papel); }
+  catch (e) { toast('Não salvou: ' + textoErro(e)); return; }
+  toast('Acesso salvo. A pessoa toca em "Verificar de novo" ou entra outra vez.');
+  abrirAcessos();
+}
 let USER_ATUAL = null;
 async function abrirComo(user) {
   USER_ATUAL = user;
@@ -3100,6 +3204,7 @@ async function abrirComo(user) {
   await recarregarTudo(true);
   USUARIO = user.id;
   render();
+  if (EU.papel === 'admin') { contarPendentes(); clearInterval(PEND_T); PEND_T = setInterval(contarPendentes, 60000); }
   BACK.ouvir(aoMudarNoBanco, st => {
     const ok = st === 'SUBSCRIBED', era = CANAL_OK; CANAL_OK = ok; estado(REDE);
     if (ok && !era && Date.now() - CARREGOU_EM > 5000) { recarregarTudo(false); carregarAviso(); }
@@ -3271,6 +3376,9 @@ const ACOES = {
   'problema': el => abrirProblema(el.dataset.id),
   'resolver': el => abrirResolver(el.dataset.id, el.dataset.p),
   'transferir': el => abrirTransferir(el.dataset.id),
+  'corrigir': el => abrirCorrigir(el.dataset.id),
+  'acessos': () => abrirAcessos(),
+  'acesso-salvar': el => salvarAcesso(el.dataset.id),
   'telefone': el => abrirTelefone(el.dataset.id),
   'naodaqui': el => { R.nao.set(el.dataset.id, ''); R.ok.delete(el.dataset.id); desenharReceber(); const s = document.getElementById('u-' + el.dataset.id); if (s) s.focus(); },
   'naodaqui-x': el => { R.nao.delete(el.dataset.id); R.ok.add(el.dataset.id); desenharReceber(); },
@@ -3347,6 +3455,7 @@ const ENVIAR = {
     const g = G(sheetAtual.id); const u = valor('tr-ubs'); if (!u) { abrirTransferir(g.id, 'Escolha a UBS nova.'); return; }
     agir('Transferida para a UBS ' + nomeUn(u) + '.', () => tTransferir(g, u, q0(), quem()), () => voltarParaGuia(g.id));
   },
+  'corrigir-ok': () => corrigirOk(),
   'tel-ok': () => { const g = G(sheetAtual.id); const t = valor('tl-num'); agir('Telefone salvo.', () => { g.tel = t; ev(g, q0(), quem(), t ? 'Telefone atualizado' : 'Telefone apagado'); }, () => voltarParaGuia(g.id)); }
 };
 
