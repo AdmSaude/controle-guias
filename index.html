@@ -629,7 +629,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.6.1 (01/12/2026)'
+  VERSAO: '2.6.2 (01/12/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -1026,7 +1026,24 @@ function tDecidir(g, v, q, por) {
   else { set(g, 'arquivada', q); encerrarProblemas(g, q, 'Guia arquivada'); ev(g, q, por, 'O Agendamento mandou arquivar a guia na UBS'); }
 }
 function tRetirouAG(g, q, por) { g.holder = null; set(g, 'entregue', q); encerrarProblemas(g, q, 'Guia entregue'); ev(g, q, por, 'O paciente retirou a guia no próprio Agendamento'); }
-function tCancelar(g, q, por, engano) { const t = engano ? 'Guia cancelada: lançada por engano' : 'Guia cancelada'; set(g, 'cancelada', q); encerrarProblemas(g, q, t); ev(g, q, por, t); }
+function tCancelar(g, q, por, como) {
+  const m = como === 'malote' ? M(g.maloteId) : null;
+  const t = m ? 'Guia cancelada por quem mandou, com o malote ' + m.num + ' a caminho. Se o papel chegar, quem receber pode descartar' : como === 'engano' ? 'Guia cancelada: lançada por engano' : 'Guia cancelada';
+  if (m) { g.maloteId = null; g.canceladaNoMalote = m.id; g.holder = m.origem === AG ? null : m.origem; }
+  set(g, 'cancelada', q); encerrarProblemas(g, q, t); ev(g, q, por, t);
+}
+// Regra do usuário (01/12/2026): pode cancelar quem está com a guia enquanto ela não foi para outro setor, ou quem mandou
+// enquanto o malote não chegou. Continua: o Agendamento cancela pedidos que ainda vai agendar (fila, regulação).
+// Devolução e repasse (papel voltando por engano ou para liberar a vaga) não cancelam.
+function cancelavel(g) {
+  if (isADM() || fim(g) || g.devolucao || g.repasse) return '';
+  if (g.etapa === 'malote_ida' || g.etapa === 'malote_volta') { const m = M(g.maloteId); return m && !m.recebidoEm && m.origem === S.papel ? 'malote' : ''; }
+  const comigo = isAG() ? g.etapa.indexOf('ag_') === 0 : isUBS() && g.holder === S.papel && g.etapa.indexOf('ubs_') === 0;
+  if (!comigo) return '';
+  const nuncaSaiu = !g.ultMalote && (g.selos || []).indexOf('semlanc') < 0;
+  if (nuncaSaiu) return g.etapa === 'ubs_paciente' || g.etapa === 'ag_agendada' ? 'engano' : 'normal';
+  return isAG() && g.etapa !== 'ag_agendada' ? 'normal' : '';
+}
 function tSimCancelou(g, q) {
   const sabia = g.etapa !== 'ag_agendada' || g.avisado, volta = g.etapa === 'ag_agendada' ? ' A guia voltou para "Para agendar".' : '';
   g.problemas.push(prob('Prestador desmarcou ou remarcou', 'O agendamento de ' + fAg(g.ag) + ' foi desmarcado ou cancelado no SIGSS.' + volta +
@@ -1613,12 +1630,9 @@ function acoesDetalhe(g) {
       if (!g.reforcoEm) a.push(btn('reforcei', g.id, ic('phone') + 'Liguei para lembrar'));
       a.push(btn('naoretirou', g.id, 'Não retirou'));
       mais.push(btn('transferir', g.id, 'Transferir para outra UBS'), btn('problema', g.id, 'Marcar problema'));
-      // 01/12/2026 (pedido do usuário): a guia lançada já agendada na própria UBS ("fora do fluxo") pode ser cancelada se foi lançada por engano.
-      if ((g.selos || []).indexOf('fora') >= 0) mais.push(btn('cancelar', g.id, 'Cancelar guia (lançada por engano)', 'perigo', ' data-v="engano"'));
     } else if (g.etapa === 'ubs_mandar') {
       a.push('<p class="dica">Vai no próximo malote para o Agendamento.</p>');
       mais.push(btn('problema', g.id, 'Marcar problema'));
-      if (!g.devolucao && !g.repasse) mais.push(btn('cancelar', g.id, 'Cancelar guia', 'perigo'));
     } else if (g.etapa === 'nao_retirou') {
       a.push('<p class="dica">O Agendamento vai dizer se a guia volta ou fica arquivada aqui.</p>');
     }
@@ -1632,12 +1646,12 @@ function acoesDetalhe(g) {
       if (!DEMO) a.push(btn('procurar', g.id, ic('search') + 'Procurar no SIGSS agora'));
       if (g.etapa === 'ag_agendar') a.push(btn('fila', g.id, 'Sem vaga: deixar na fila'));
       a.push(btn('regulacao', g.id, 'Está na regulação'));
-      mais.push(btn('manual', g.id, 'O SIGSS não trouxe: lançar à mão'), btn('transferir', g.id, 'Transferir para outra UBS'), btn('problema', g.id, 'Marcar problema'), btn('cancelar', g.id, 'Cancelar guia', 'perigo'));
+      mais.push(btn('manual', g.id, 'O SIGSS não trouxe: lançar à mão'), btn('transferir', g.id, 'Transferir para outra UBS'), btn('problema', g.id, 'Marcar problema'));
     } else if (g.etapa === 'ag_regulacao') {
       a.push('<p class="dica">O pedido está com o regulador e ainda não está na fila do SIGSS. ' + (DEMO ? 'Quando o regulador autorizar, a guia volta para "Para agendar".' : 'O app confere sozinho e, quando o regulador autorizar, a guia volta para "Para agendar".') + '</p>');
       if (!DEMO) a.push(btn('regu-conferir', g.id, ic('search') + 'Conferir no SIGSS agora'));
       a.push(btn('regu-saiu', g.id, 'Já está na fila: agendar'));
-      mais.push(btn('transferir', g.id, 'Transferir para outra UBS'), btn('problema', g.id, 'Marcar problema'), btn('cancelar', g.id, 'Cancelar guia', 'perigo'));
+      mais.push(btn('transferir', g.id, 'Transferir para outra UBS'), btn('problema', g.id, 'Marcar problema'));
     } else if (g.etapa === 'ag_agendada') {
       if (!g.avisado) a.push(btn('avisei', g.id, ic('phone') + 'Liguei', 'pri', ' data-v="ligacao"'), btn('mensagem', g.id, ic('chat') + 'WhatsApp'), btn('avisei', g.id, 'Não atende', '', ' data-v="nao"'));
       else a.push('<p class="dica">Vai no próximo malote para a UBS ' + esc(nomeUn(g.ubs)) + '.</p>');
@@ -1646,6 +1660,8 @@ function acoesDetalhe(g) {
       a.push(btn('decidir', g.id, 'Pedir a guia de volta', 'pri', ' data-v="devolver"'), btn('decidir', g.id, 'Arquivar na UBS', '', ' data-v="arquivar"'));
     }
   }
+  const cc = cancelavel(g);
+  if (cc) mais.push(btn('cancelar', g.id, cc === 'malote' ? 'Cancelar guia (tirar do malote)' : cc === 'engano' ? 'Cancelar guia (lançada por engano)' : 'Cancelar guia', 'perigo', cc === 'normal' ? '' : ' data-v="' + cc + '"'));
   if (podeCorrigir(g)) mais.unshift(btn('corrigir', g.id, 'Corrigir dados da guia'));
   let h = a.length ? '<div class="acoes">' + a.join('') + '</div>' : '';
   if (mais.length) h += '<details class="mais"><summary>Mais ações</summary><div class="acoes">' + mais.join('') + '</div></details>';
@@ -1757,6 +1773,11 @@ function desenharMalote(nova) {
   pintar(html, nova);
 }
 
+// Guias que quem mandou cancelou com o malote a caminho (01/12/2026): o papel ainda pode vir dentro do envelope.
+function canceladasNoMalote(m) {
+  const cs = m.itens.map(G).filter(g => g && g.etapa === 'cancelada' && g.canceladaNoMalote === m.id);
+  return cs.length ? '<p class="dica">Cancelada por quem mandou, com o malote a caminho: <b>' + cs.map(g => esc(g.paciente)).join(', ') + '</b>. Se o papel vier, não lance de novo: pode descartar.</p>' : '';
+}
 /* conferência ao receber */
 function abrirReceber(mid) {
   const m = M(mid); const ids = m.itens.filter(id => { const g = G(id); return g && g.maloteId === m.id; });
@@ -1786,7 +1807,7 @@ function desenharReceber(nova) {
   if (!nFalt && !R.nao.size && !R.novos.length) txt = 'Recebi tudo (' + plural(itens.length, 'guia', 'guias') + ')';
   else { const p = ['Receber ' + plural(veio + R.novos.length, 'guia', 'guias')]; if (nFalt) p.push(nFalt === 1 ? '1 faltou' : nFalt + ' faltaram'); txt = p.join(' · '); }
   const html = head('Malote ' + m.num, '<div class="g-meta"><span>' + rotaHTML(m) + '</span><span>saiu ' + fQuando(m.fechadoEm) + '</span>' + (m.portador ? '<span>levou: ' + esc(m.portador) + '</span>' : '') + '</div>') +
-    '<div class="sh-b"><p><b>Confira os papéis.</b> Está tudo marcado: desmarque só o que não veio.</p><div class="conf">' + rows + '</div>' + form + listas() + '</div>' +
+    '<div class="sh-b"><p><b>Confira os papéis.</b> Está tudo marcado: desmarque só o que não veio.</p><div class="conf">' + rows + '</div>' + canceladasNoMalote(m) + form + listas() + '</div>' +
     '<div class="sh-f"><button type="button" class="btn pri big" data-act="receber-ok">' + ic('check') + txt + '</button></div>';
   pintar(html, nova);
 }
@@ -3454,7 +3475,7 @@ const ACOES = {
   'achei': el => { const g = G(el.dataset.id); agir('Vai no próximo malote: ' + g.paciente + '.', () => tAchei(g, q0(), quem())); },
   'chegoudepois': el => { const g = G(el.dataset.id); agir('Recebida: ' + g.paciente + '.', () => tChegouDepois(g, q0(), quem())); },
   'retirouag': el => { const g = G(el.dataset.id); agir('Entregue no Agendamento: ' + g.paciente + '.', () => tRetirouAG(g, q0(), quem())); },
-  'cancelar': el => { const g = G(el.dataset.id); agir('Guia cancelada: ' + g.paciente + '.', () => tCancelar(g, q0(), quem(), el.dataset.v === 'engano')); },
+  'cancelar': el => { const g = G(el.dataset.id); agir('Guia cancelada: ' + g.paciente + '.', () => tCancelar(g, q0(), quem(), el.dataset.v || '')); },
   'manual': el => abrirManual(el.dataset.id),
   'problema': el => abrirProblema(el.dataset.id),
   'resolver': el => abrirResolver(el.dataset.id, el.dataset.p),
