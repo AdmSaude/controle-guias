@@ -629,7 +629,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.6.2 (01/12/2026)'
+  VERSAO: '2.7.0 (03/12/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -1020,7 +1020,11 @@ function tAvisar(g, como, q, por) {
 }
 function tEntregar(g, q, por) { const onde = g.holder ? 'na UBS ' + nomeUn(g.holder) : 'no Agendamento'; set(g, 'entregue', q); encerrarProblemas(g, q, 'Guia entregue'); ev(g, q, por, 'Entregue ao paciente ' + onde); }
 function tReforcar(g, q, por, como) { g.reforcoEm = q; ev(g, q, por, { whats: 'Aviso reforçado pela UBS por WhatsApp, com a mensagem pronta', ligacao: 'Aviso reforçado pela UBS por ligação' }[como] || 'Aviso reforçado pela UBS'); }
-function tNaoRetirou(g, q, por) { set(g, 'nao_retirou', q); ev(g, q, por, 'O paciente não retirou. O Agendamento decide se a guia volta ou fica arquivada na UBS'); }
+function tNaoRetirou(g, q, por) {
+  // 03/12/2026: a guia que só existiu na UBS (lançada já agendada, sem malote) não vai para o Agendamento decidir: fica arquivada na UBS.
+  if (soUBS(g)) { set(g, 'arquivada', q); encerrarProblemas(g, q, 'Arquivada na UBS'); ev(g, q, por, 'O paciente não retirou. A guia foi lançada na própria UBS e não passou pelo Agendamento: fica arquivada na UBS'); return; }
+  set(g, 'nao_retirou', q); ev(g, q, por, 'O paciente não retirou. O Agendamento decide se a guia volta ou fica arquivada na UBS');
+}
 function tDecidir(g, v, q, por) {
   if (v === 'devolver') { g.devolucao = true; set(g, 'ubs_mandar', q); ev(g, q, por, 'O Agendamento pediu a guia de volta, para remanejar a vaga. Vai no próximo malote'); }
   else { set(g, 'arquivada', q); encerrarProblemas(g, q, 'Guia arquivada'); ev(g, q, por, 'O Agendamento mandou arquivar a guia na UBS'); }
@@ -1445,7 +1449,7 @@ function acoesRegu(g) {
 
 /* ------------------------------------------------------------------ onde parou, guias, malotes */
 function painel() {
-  const abertas = S.guias.filter(g => !fim(g));
+  const abertas = S.guias.filter(g => !fim(g) && !soUBS(g));
   const atr = abertas.filter(atrasada).length, pr = abertas.filter(temProblema).length;
   const caminho = S.malotes.filter(m => !m.recebidoEm); const parados = caminho.filter(m => du(m.fechadoEm, new Date()) >= 2).length;
   let h = '<section class="sec"><div class="sec-h m-only"><h2>Onde parou</h2></div><div class="resumo">' +
@@ -1477,15 +1481,19 @@ function celula(gs, a, c, u) {
   else { const d = du(gs.reduce((x, g) => inicioEtapa(g) < x ? inicioEtapa(g) : x, inicioEtapa(gs[0])), new Date()); sub = '<span class="sub">' + (d <= 0 ? 'desde hoje' : 'mais antiga ' + d + 'd') + '</span>'; }
   return '<button type="button" class="cel" data-act="cel" data-k="' + c.k + '" data-u="' + u + '"><span class="n">' + gs.length + '</span>' + sub + '</button>';
 }
-function guiasVisiveis() {
-  if (!isUBS()) return S.guias;
+// 03/12/2026 (pedido do usuário): a guia lançada já agendada na própria UBS ("fora do fluxo") que nunca foi a um malote
+// não é do Agendamento. Ela sai de Guias e de Onde parou do Agendamento e do administrador e fica em "Guias das UBS", só para acompanhar.
+const soUBS = g => (g.selos || []).indexOf('fora') >= 0 && !g.ultMalote && !g.maloteId && !g.devolucao && String(g.etapa).indexOf('ag_') !== 0 && g.etapa !== 'malote_ida' && g.etapa !== 'malote_volta';
+function guiasVisiveis(aba) {
+  if (!isUBS()) return S.guias.filter(g => (aba === 'guias-ubs') === soUBS(g));
   const me = S.papel;
   return S.guias.filter(g => g.ubs === me || g.holder === me || (g.maloteId && M(g.maloteId) && (M(g.maloteId).origem === me || M(g.maloteId).destino === me)));
 }
-function telaGuias() {
-  const f = S.filtro || {}; const k = f.k || 'abertas';
-  const chips = [['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['problema', 'Com problema']].concat(COLS.map(c => [c.k, c.rot])).concat([['encerradas', 'Encerradas']]);
-  let lista = guiasVisiveis();
+function telaGuias(aba) {
+  const f = S.filtro || {}; const k = f.k || 'abertas'; const dasUBS = aba === 'guias-ubs';
+  const chips = dasUBS ? [['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['problema', 'Com problema'], ['encerradas', 'Encerradas']]
+    : [['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['problema', 'Com problema']].concat(COLS.map(c => [c.k, c.rot])).concat([['encerradas', 'Encerradas']]);
+  let lista = guiasVisiveis(aba);
   const col = COLS.find(c => c.k === k);
   if (col) lista = lista.filter(g => { const un = col.un(g); return un != null && (!f.u || un === f.u); });
   else {
@@ -1496,7 +1504,8 @@ function telaGuias() {
     if (f.u) lista = lista.filter(g => g.ubs === f.u || g.holder === f.u);
   }
   lista = k === 'encerradas' ? lista.sort((a, b) => a.desde < b.desde ? 1 : -1) : lista.sort((a, b) => (atrasada(b) - atrasada(a)) || porInicio(a, b));
-  let h = '<section class="sec"><div class="sec-h m-only"><h2>Guias <span class="cont">' + lista.length + '</span></h2></div><div class="filtros"><div class="chips">' +
+  let h = (dasUBS ? '<p class="dica">Guias que a UBS lançou já agendadas e que não passam pelo Agendamento, como os exames de laboratório. Só para acompanhar: quem resolve é a própria UBS.</p>' : '') +
+    '<section class="sec"><div class="sec-h m-only"><h2>' + (dasUBS ? 'Guias das UBS' : 'Guias') + ' <span class="cont">' + lista.length + '</span></h2></div><div class="filtros"><div class="chips">' +
     chips.map(([kk, t]) => '<button type="button" class="fchip" data-act="filtro" data-k="' + kk + '" aria-pressed="' + (kk === k) + '">' + esc(t) + '</button>').join('') + '</div>';
   if (!isUBS()) h += '<label class="campo" style="max-width:320px"><span class="lab">UBS</span><select id="filtro-ubs" data-act="filtro-ubs"><option value="">Todas as UBS</option>' + UBS.map(u => '<option value="' + u.id + '"' + (f.u === u.id ? ' selected' : '') + '>' + esc(u.nome) + '</option>').join('') + '</select></label>';
   const cab = '<div class="lista-h"><span>Paciente e exame · ' + plural(lista.length, 'guia', 'guias') + '</span><span>Atendimento e onde está</span><span>Situação e prazo</span><span></span></div>';
@@ -1520,8 +1529,8 @@ function telaMalotes() {
 /* ------------------------------------------------------------------ tela principal */
 function abasDoPapel() {
   if (isUBS()) return [['fazer', 'Para fazer'], ['guias', 'Guias'], ['malotes', 'Malotes']];
-  if (isAG()) return [['fazer', 'Para fazer'], ['painel', 'Onde parou'], ['guias', 'Guias'], ['malotes', 'Malotes']];
-  return [['painel', 'Onde parou'], ['guias', 'Guias'], ['malotes', 'Malotes']];
+  if (isAG()) return [['fazer', 'Para fazer'], ['painel', 'Onde parou'], ['guias', 'Guias'], ['guias-ubs', 'Guias das UBS'], ['malotes', 'Malotes']];
+  return [['painel', 'Onde parou'], ['guias', 'Guias'], ['guias-ubs', 'Guias das UBS'], ['malotes', 'Malotes']];
 }
 function render() {
   const abas = abasDoPapel(); if (!abas.some(a => a[0] === S.tab)) S.tab = abas[0][0];
@@ -1533,17 +1542,19 @@ function render() {
   let corpo = '';
   if (S.tab === 'fazer') corpo = isUBS() ? fazerUBS() : fazerAG();
   else if (S.tab === 'painel') corpo = painel();
-  else if (S.tab === 'guias') corpo = telaGuias();
+  else if (S.tab === 'guias' || S.tab === 'guias-ubs') corpo = telaGuias(S.tab);
   else corpo = telaMalotes();
   // números do menu lateral e do título da página
   const abertas = guiasVisiveis().filter(g => !fim(g)); const nAtr = abertas.filter(atrasada).length;
+  const abertasUBS = isUBS() ? [] : guiasVisiveis('guias-ubs').filter(g => !fim(g)); const nAtrUBS = abertasUBS.filter(atrasada).length;
   const nCam = (isUBS() ? S.malotes.filter(m => m.origem === S.papel || m.destino === S.papel) : S.malotes).filter(m => !m.recebidoEm).length;
   const conta = { fazer: badge ? '<span class="badge">' + badge + '</span>' : '', painel: nAtr ? '<span class="n bad">' + nAtr + ' atrasadas</span>' : '',
-    guias: '<span class="n">' + abertas.length + ' abertas</span>', malotes: nCam ? '<span class="n">' + nCam + ' a caminho</span>' : '' };
-  const icone = { fazer: 'inbox', painel: 'grid', guias: 'guia', malotes: 'box' };
+    guias: '<span class="n">' + abertas.length + ' abertas</span>', 'guias-ubs': '<span class="n">' + abertasUBS.length + ' abertas</span>', malotes: nCam ? '<span class="n">' + nCam + ' a caminho</span>' : '' };
+  const icone = { fazer: 'inbox', painel: 'grid', guias: 'guia', 'guias-ubs': 'guia', malotes: 'box' };
   const hoje = new Date(); const dataLonga = DL[hoje.getDay()] + ', ' + hoje.getDate() + ' de ' + MESES[hoje.getMonth()];
   const subPg = { fazer: badge ? plural(badge, 'coisa', 'coisas') + ' para resolver agora' : 'Nada para resolver agora', painel: 'Cada linha é uma UBS; cada coluna, uma etapa',
-    guias: plural(abertas.length, 'guia aberta', 'guias abertas') + (isUBS() ? ' desta UBS' : ' em todas as UBS'), malotes: nCam ? plural(nCam, 'malote a caminho', 'malotes a caminho') : 'Nenhum malote a caminho' };
+    guias: plural(abertas.length, 'guia aberta', 'guias abertas') + (isUBS() ? ' desta UBS' : ' no caminho do Agendamento'),
+    'guias-ubs': plural(abertasUBS.length, 'guia aberta', 'guias abertas') + ' só nas UBS' + (nAtrUBS ? ', ' + plural(nAtrUBS, 'atrasada', 'atrasadas') : ''), malotes: nCam ? plural(nCam, 'malote a caminho', 'malotes a caminho') : 'Nenhum malote a caminho' };
   const quemSou = isUBS() ? ['UBS ' + nomeUn(S.papel), 'Recepção'] : isAG() ? ['Agendamento', 'Central de agendamento'] : ['Administrador', 'Só consulta'];
   const nomeAba = Object.fromEntries(abas);
   const barra = DEMO
@@ -3462,7 +3473,7 @@ const ACOES = {
   'mensagem': el => { esconderBusca(); abrirMensagem(el.dataset.id); },
   'msg-whats': el => mandarMensagem(el.dataset.id),
   'msg-copiar': () => copiarMensagem(),
-  'naoretirou': el => { const g = G(el.dataset.id); agir('Não retirou: o Agendamento decide.', () => tNaoRetirou(g, q0(), quem())); },
+  'naoretirou': el => { const g = G(el.dataset.id); agir(soUBS(g) ? 'Não retirou: a guia fica arquivada aqui.' : 'Não retirou: o Agendamento decide.', () => tNaoRetirou(g, q0(), quem())); },
   'decidir': el => { const g = G(el.dataset.id), v = el.dataset.v; agir(v === 'devolver' ? 'A UBS vai mandar a guia de volta.' : 'Guia arquivada na UBS.', () => tDecidir(g, v, q0(), quem())); },
   'avisei': el => { const g = G(el.dataset.id), v = el.dataset.v; agir(v === 'nao' ? 'Marcado: não atende. A UBS reforça.' : 'Paciente avisado: ' + g.paciente + '.', () => tAvisar(g, v, q0(), quem())); },
   'fila': el => { const g = G(el.dataset.id); agir('Na fila do SIGSS: ' + g.paciente + '.', () => tFila(g, q0(), quem())); },
