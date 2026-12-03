@@ -629,7 +629,7 @@ const CONFIG = {
   SUPABASE_URL: 'https://lyblipgttbzqnqrahobc.supabase.co',
   SUPABASE_KEY: 'sb_publishable_0gIZPeONvcL41zke-zi_ww_ZiaICHzF',
   DIAS_HISTORICO: 90,
-  VERSAO: '2.7.1 (03/12/2026)'
+  VERSAO: '2.7.2 (03/12/2026)'
 };
 const DEMO = /[?&]demo\b/.test(location.search) && !window.CG2_BACKEND;
 const CHAVE = DEMO ? 'cg2-v2-demo' : 'cg2-v2-preferencias';
@@ -723,6 +723,10 @@ const COLS = [
   { k: 'volta',    rot: 'Malote indo à UBS',            cor: 's2', un: g => g.etapa === 'malote_volta' ? (M(g.maloteId) || {}).destino : null },
   { k: 'paciente', rot: 'Na UBS, esperando o paciente', cor: 's5', un: g => (g.etapa === 'ubs_paciente' || g.etapa === 'nao_retirou') ? g.holder : null }
 ];
+
+// 03/12/2026 (2.7.2): para o Agendamento e o administrador, "para mandar" só guarda a guia que volta da UBS ao Agendamento
+// (devolução ou UBS errada): a recém-lançada fica em "Guias das UBS". Por isso o nome muda para eles.
+const rotCol = c => c.k === 'mandar' && !isUBS() ? 'Na UBS, voltando ao Agendamento' : c.rot;
 
 /* ------------------------------------------------------------------ utilidades */
 const $ = s => document.querySelector(s);
@@ -1457,7 +1461,7 @@ function painel() {
     '<button type="button" class="rchip' + (pr ? ' bad' : '') + '" data-act="filtro-geral" data-k="problema"><b>' + pr + '</b> com problema</button>' +
     '<button type="button" class="rchip' + (parados ? ' bad' : '') + '" data-act="tab" data-tab="malotes"><b>' + caminho.length + '</b> malotes a caminho' + (parados ? ', ' + parados + ' parado' + (parados > 1 ? 's' : '') : '') + '</button>' +
     '</div><p class="dica">Cada linha é uma UBS; cada coluna, uma etapa. O número mostra quantas guias da UBS estão ali. Em vermelho, as que passaram de 2 dias úteis. Toque no número para ver a lista.</p>';
-  h += '<div class="tab-scroll"><table class="painel"><thead><tr><th>UBS</th>' + COLS.map(c => '<th><span class="dot" style="' + cv(c.cor) + '"></span>' + c.rot + '</th>').join('') + '<th>Com problema</th></tr></thead><tbody>';
+  h += '<div class="tab-scroll"><table class="painel"><thead><tr><th>UBS</th>' + COLS.map(c => '<th><span class="dot" style="' + cv(c.cor) + '"></span>' + rotCol(c) + '</th>').join('') + '<th>Com problema</th></tr></thead><tbody>';
   const tot = COLS.map(() => ({ n: 0, a: 0 })); const totP = { n: 0 };
   UBS.forEach(u => {
     h += '<tr><td>' + unDot(u.id, false) + '</td>';
@@ -1495,7 +1499,7 @@ function guiasVisiveis(aba) {
 function telaGuias(aba) {
   const f = S.filtro || {}; const k = f.k || 'abertas'; const dasUBS = aba === 'guias-ubs';
   const chips = dasUBS ? [['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['problema', 'Com problema'], ['mandar', 'Para mandar'], ['paciente', 'Esperando o paciente'], ['encerradas', 'Encerradas']]
-    : [['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['problema', 'Com problema']].concat(COLS.map(c => [c.k, c.rot])).concat([['encerradas', 'Encerradas']]);
+    : [['abertas', 'Abertas'], ['atrasadas', 'Atrasadas'], ['problema', 'Com problema']].concat(COLS.map(c => [c.k, rotCol(c)])).concat([['encerradas', 'Encerradas']]);
   let lista = guiasVisiveis(aba);
   const col = COLS.find(c => c.k === k);
   if (col) lista = lista.filter(g => { const un = col.un(g); return un != null && (!f.u || un === f.u); });
